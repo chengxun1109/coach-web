@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Elite Coach | 教練課預約系統</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        :root { --main-blue: #007AFF; --vibrant-orange: #FF5E00; --danger-red: #FF3B30; --success-green: #34C759; --bg-light: #F2F2F7; --admin-dark: #1C1C1E; }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Noto Sans TC', sans-serif; }
+        body { background: var(--bg-light); margin: 0; padding-bottom: 80px; }
+        
+        /* 導航列 */
+        .nav { display: flex; align-items: center; background: #fff; padding: 10px; position: sticky; top: 0; z-index: 1000; box-shadow: 0 2px 15px rgba(0,0,0,0.08); gap: 6px; }
+        .tab-btn { padding: 10px 14px; color: #8E8E93; border: none; background: #F2F2F7; font-weight: 700; border-radius: 12px; cursor: pointer; white-space: nowrap; position: relative; }
+        .tab-btn.active { background: var(--main-blue); color: #fff; }
+        .badge { position: absolute; top: -5px; right: -5px; background: var(--danger-red); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 10px; border: 2px solid #fff; z-index: 10; }
+        .nav-right { margin-left: auto; display: flex; gap: 5px; }
+        .btn-sm { padding: 10px 12px; border-radius: 10px; border: none; font-weight: 900; font-size: 13px; cursor: pointer; }
+
+        .container { max-width: 500px; margin: 0 auto; padding: 15px; }
+        .card { display: none; background: #fff; border-radius: 24px; padding: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .card.active { display: block; animation: fadeIn 0.3s ease; }
+
+        /* 預約總表樣式 */
+        .list-title { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 900; margin-bottom: 15px; }
+        .list-title::before { content: ''; width: 4px; height: 20px; background: var(--main-blue); border-radius: 2px; }
+        .month-selector { border: 2px solid #FFCC00; border-radius: 12px; padding: 12px; font-weight: bold; width: 100%; margin-bottom: 20px; font-size: 16px; outline: none; }
+        
+        .notify-box { background: #FFF5F5; border: 2px dashed #FF5E5E; border-radius: 20px; padding: 15px; margin-bottom: 20px; }
+        .notify-box-title { color: #FF5E5E; font-weight: 900; margin-bottom: 10px; display: flex; align-items: center; gap: 5px; font-size: 16px; }
+        .notify-item-card { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .notify-phone { color: var(--main-blue); font-size: 13px; font-weight: bold; margin-top: 4px; display: block; }
+        .btn-clear-notif { width: 100%; background: #4A89DC; color: #fff; border: none; padding: 14px; border-radius: 15px; font-weight: bold; cursor: pointer; font-size: 15px; }
+
+        .date-header-new { background: #343A40; color: #FFCC00; padding: 10px 15px; font-weight: bold; border-left: 5px solid #FFCC00; border-radius: 8px 8px 0 0; }
+        .booking-item-new { background: #fff; padding: 5px 15px; border-radius: 0 0 15px 15px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border: 1px solid #eee; border-top: none; }
+        .booking-info-line { font-size: 17px; font-weight: 900; color: #333; padding-top: 10px; }
+        .booking-course-line { color: #4A89DC; font-size: 14px; margin: 6px 0; font-weight: bold; }
+        .booking-phone-line { color: var(--main-blue); font-size: 14px; font-weight: bold; margin-bottom: 10px; }
+        .btn-cancel-new { background: #FF5E5E; color: white; border: none; padding: 8px 16px; border-radius: 10px; font-weight: bold; cursor: pointer; margin-bottom: 15px; }
+
+        /* 排班格子 */
+        .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+        .slot { padding: 15px 5px; background: #fff; border: 2px solid #E5E5EA; border-radius: 16px; text-align: center; cursor: pointer; min-height: 85px; display: flex; flex-direction: column; justify-content: center; transition: all 0.2s ease; }
+        .slot b { font-size: 15px; color: #1C1C1E; }
+        .slot span { font-size: 11px; color: #8E8E93; margin-top: 4px; }
+        .slot.is-all { border-color: var(--success-green); background: #F2FFF5; }
+        .slot.has-item { border-color: var(--main-blue); background: #F0F7FF; }
+        .slot.booked { background: #F2F2F7; border-color: #D1D1D6; cursor: not-allowed; opacity: 0.6; }
+        
+        /* 新增：選中狀態的顏色 (學員預約用) */
+        .slot.selected { background: var(--main-blue) !important; border-color: var(--main-blue) !important; transform: scale(0.95); }
+        .slot.selected b, .slot.selected span { color: #fff !important; }
+
+        /* 彈窗與抽屜 */
+        .drawer { position: fixed; bottom: -100%; left: 0; width: 100%; background: #fff; padding: 30px 25px 50px; border-radius: 30px 30px 0 0; z-index: 2500; transition: 0.4s cubic-bezier(0.4, 0, 0.2, 1); box-shadow: 0 -10px 40px rgba(0,0,0,0.1); visibility: hidden; }
+        .drawer.active { bottom: 0; visibility: visible; }
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 3000; }
+        .modal.active { display: flex; }
+        .modal-content { background: #fff; width: 92%; max-width: 450px; border-radius: 30px; padding: 25px; position: relative; max-height: 85vh; overflow-y: auto; }
+        input, select { width: 100%; padding: 16px; border: 2px solid #F2F2F7; background: #F9F9F9; border-radius: 15px; margin-bottom: 12px; font-size: 16px; outline: none; }
+        .btn-action { width: 100%; padding: 18px; background: var(--vibrant-orange); color: #fff; border: none; border-radius: 18px; font-size: 18px; font-weight: 900; cursor: pointer; }
+        .close-x { position: absolute; top: 20px; right: 25px; font-size: 30px; color: #D1D1D6; cursor: pointer; }
+        .admin-trigger { position: fixed; bottom: 20px; left: 20px; width: 45px; height: 45px; background: #333; color: #fff; border-radius: 10px; font-size: 10px; display: flex; align-items: center; justify-content: center; opacity: 0.1; z-index: 99; cursor: pointer; }
+        
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+<nav class="nav">
+    <button class="tab-btn active" id="tab-guest" onclick="switchTab('guest')">預約</button>
+    <button class="tab-btn" id="tab-query" onclick="switchTab('query')">查詢</button>
+    <button class="tab-btn" id="nav-coach" style="display:none" onclick="switchTab('coach')">排班</button>
+    <button class="tab-btn" id="nav-list" style="display:none" onclick="switchTab('list')">課表 <span id="notifBadge" class="badge" style="display:none">0</span></button>
+    <div class="nav-right">
+        <button class="btn-sm" style="background:var(--vibrant-orange); color:#fff" onclick="openLoginModal()" id="loginBtnTxt">教練登入</button>
+        <button class="btn-sm" style="background:var(--admin-dark); color:#fff; display:none" id="logoutBtn" onclick="logout()">登出</button>
+    </div>
+</nav>
+
+<div class="container">
+    <div id="guest-card" class="card active">
+        <div id="gCoachList" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:15px"></div>
+        <input type="text" id="gName" placeholder="學員姓名">
+        <input type="tel" id="gPhone" placeholder="手機號碼">
+        <input type="date" id="gDate" onchange="renderAll()">
+        <div id="gGrid" class="grid"></div>
+        <div id="guestCourseSection" style="display:none; margin-top:20px; border-top:2px solid #F2F2F7; padding-top:20px">
+            <p style="font-weight:900; color:var(--main-blue)">預約項目：</p>
+            <div id="guestCourseList" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:20px"></div>
+            <button class="btn-action" onclick="submitBooking()">確認提交預約</button>
+        </div>
+    </div>
+
+    <div id="coach-card" class="card">
+        <h2 id="coachWelcome" style="margin-top:0"></h2>
+        <input type="date" id="aDate" onchange="renderAll()">
+        <div id="mGrid" class="grid"></div>
+        <div style="background:#F2F2F7; padding:20px; border-radius:24px; margin-top:20px">
+            <p style="margin:0 0 10px; font-weight:900">快速排班 (僅整點，不含30分)</p>
+            <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px">
+                <button onclick="quickShift('morning')" style="padding:12px; background:var(--main-blue); color:#fff; border:none; border-radius:12px">早班</button>
+                <button onclick="quickShift('middle')" style="padding:12px; background:var(--main-blue); color:#fff; border:none; border-radius:12px">中班</button>
+                <button onclick="quickShift('evening')" style="padding:12px; background:var(--main-blue); color:#fff; border:none; border-radius:12px">晚班</button>
+            </div>
+            <button onclick="clearFullDay()" style="width:100%; margin-top:10px; padding:15px; background:var(--danger-red); color:#fff; border:none; border-radius:12px; font-weight:900">清空今日排班</button>
+        </div>
+        <div style="margin-top:25px">
+            <h3>課程庫管理</h3>
+            <div id="myCoursePool" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:15px"></div>
+            <div style="display:flex; gap:8px"><input type="text" id="newCourseInput" placeholder="課程名稱" style="margin:0"><button onclick="addCourseToPool()" style="background:var(--main-blue); color:#fff; border:none; border-radius:12px; padding:0 20px">＋</button></div>
+        </div>
+    </div>
+
+    <div id="query-card" class="card">
+        <input type="tel" id="qPhone" placeholder="輸入手機查詢"><button class="btn-action" onclick="queryMyBooking()">查詢我的預約</button>
+        <div id="queryResult" style="margin-top:20px"></div>
+    </div>
+
+    <div id="list-card" class="card">
+        <div class="list-title">📊 預約總表</div>
+        <select id="monthFilter" class="month-selector" onchange="renderListSection()"></select>
+        
+        <div id="notifySection" class="notify-box" style="display:none">
+            <div class="notify-box-title">🔔 課程異動通知</div>
+            <div id="notifyItems"></div>
+            <button class="btn-clear-notif" onclick="clearAllMyNotifs()">我已確認變動，清除提示</button>
+        </div>
+
+        <div id="singleMonthDisplay"></div>
+    </div>
+</div>
+
+<div class="admin-trigger" onclick="openAdminTerminal()">ADMIN</div>
+<div id="adminTerminal" class="modal"><div class="modal-content"><span class="close-x" onclick="closeModal('adminTerminal')">×</span><h2>管理終端</h2><div id="adminAuth"><input type="password" id="adminKey" placeholder="金鑰"><button class="btn-action" onclick="verifyAdmin()">進入</button></div><div id="adminPanel" style="display:none"><div style="background:#F2F2F7; padding:15px; border-radius:15px; margin-bottom:20px"><p style="margin:0 0 10px; font-weight:bold">新增教練</p><input type="text" id="newCName" placeholder="教練姓名" style="margin-bottom:5px"><input type="text" id="newCPw" placeholder="登入密碼" style="margin-bottom:10px"><button class="btn-action" style="padding:10px; font-size:14px" onclick="addNewCoach()">確認新增</button></div><div id="adminCoachList"></div><div id="coachDetailPanel" style="display:none; padding:15px; background:#F0F7FF; border-radius:20px; margin:15px 0"><h3 id="detName"></h3><p>密碼: <span id="detPw" style="color:red; font-weight:bold"></span></p><div id="detBookings"></div><button id="delCoachBtn" style="background:red; color:white; border:none; padding:10px; border-radius:10px; width:100%; margin-top:10px">刪除帳號</button></div></div></div></div>
+<div id="loginModal" class="modal"><div class="modal-content"><span class="close-x" onclick="closeModal('loginModal')">×</span><h2>教練登入</h2><div id="loginCoachList"></div></div></div>
+<div id="pwModal" class="modal"><div class="modal-content"><span class="close-x" onclick="closeModal('pwModal')">×</span><h3 id="pwTargetName"></h3><input type="password" id="pwInput" placeholder="密碼"><button class="btn-action" onclick="verifyCoachPassword()">驗證</button></div></div>
+<div id="drawer" class="drawer"><span class="close-x" onclick="closeDrawer()">×</span><h3 id="targetT">時段設定</h3><div id="drawerOpts" style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:30px"></div><div style="display:grid; grid-template-columns:1fr 1fr; gap:15px"><button onclick="toggleAllSlot()" style="padding:18px; background:var(--main-blue); color:#fff; border:none; border-radius:18px; font-weight:900">全開</button><button onclick="clearSlot()" style="padding:18px; background:#E5E5EA; color:#8E8E93; border:none; border-radius:18px; font-weight:900">休息</button></div></div>
+
+<script>
+    const firebaseConfig = { apiKey: "AIzaSyB4mH0hFppswQBc1G7y8OXi7lXDAAFfVFs", authDomain: "coach-class.firebaseapp.com", databaseURL: "https://coach-class-default-rtdb.asia-southeast1.firebasedatabase.app", projectId: "coach-class" };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    let curCoach = localStorage.getItem('coachID') || null;
+    let coachData = {}, schedule = {}, bookings = {}, coachCourses = {}, notifications = {};
+    let selCoach = "", selectedTime = null, curT = null, selectedGuestC = "", loginTarget = "";
+
+    const getTWDate = () => new Date(new Date().getTime() + 8 * 3600000);
+    const todayStr = getTWDate().toISOString().split('T')[0];
+    document.getElementById('gDate').value = todayStr;
+    document.getElementById('aDate').value = todayStr;
+
+    const times = [];
+    for(let h=6; h<=23; h++) { let hh = h<10?'0'+h:h; times.push(hh+":00"); times.push(hh+":30"); }
+
+    db.ref('/').on('value', (s) => {
+        const d = s.val(); if(d) {
+            coachData = d.coaches || {}; schedule = d.schedule || {}; 
+            bookings = d.bookings || {}; coachCourses = d.coachCourses || {};
+            notifications = d.notifications || {};
+            if(!selCoach) selCoach = Object.keys(coachData)[0];
+            checkLoginStatus(); checkNotificationsBadge(); renderAll();
+        }
+    });
+
+    function checkNotificationsBadge() {
+        if (!curCoach) return;
+        const count = Object.keys(notifications[curCoach] || {}).length;
+        const badge = document.getElementById('notifBadge');
+        if (count > 0) { badge.innerText = count; badge.style.display = 'block'; }
+        else { badge.style.display = 'none'; }
+    }
+
+    function renderAll() {
+        if(curCoach) {
+            const ad = document.getElementById('aDate').value, mGrid = document.getElementById('mGrid'), myPool = coachCourses[curCoach] || [];
+            const daySched = (schedule[curCoach] || {})[ad] || {};
+            mGrid.innerHTML = "";
+            document.getElementById('myCoursePool').innerHTML = myPool.map(c => `<div style="background:var(--main-blue); color:#fff; padding:5px 10px; border-radius:8px; margin:2px">${c} <span onclick="deleteFromPool('${c}')" style="cursor:pointer">×</span></div>`).join('');
+            times.forEach(t => {
+                const k = t.replace(':',''), set = daySched[k], activeCs = (set && set.cs) ? set.cs : [];
+                const div = document.createElement('div'); div.className = "slot";
+                let label = "休息";
+                if(activeCs.length > 0) {
+                    if(activeCs.length === myPool.length && myPool.length > 0) { label = "全開"; div.classList.add("is-all"); }
+                    else { label = activeCs.join(", "); div.classList.add("has-item"); }
+                }
+                div.innerHTML = `<b>${t}</b><span>${label}</span>`;
+                div.onclick = () => openDrawer(t, activeCs);
+                mGrid.appendChild(div);
+            });
+        }
+        document.getElementById('gCoachList').innerHTML = Object.keys(coachData).map(c => `<button class="tab-btn ${selCoach===c?'active':''}" onclick="selCoach='${c}'; renderAll()">${c}</button>`).join('');
+        renderGuestGrid(); initMonthFilter(); renderListSection();
+    }
+
+    function renderGuestGrid() {
+        const gd = document.getElementById('gDate').value, s = (schedule[selCoach] || {})[gd] || {}, b = Object.values((bookings[selCoach] || {})[gd] || {}).map(x => x.time), gGrid = document.getElementById('gGrid'); 
+        gGrid.innerHTML = "";
+        times.forEach(t => {
+            const k = t.replace(':',''), cs = (s[k] && s[k].cs) ? s[k].cs : [];
+            if(cs.length > 0) {
+                const isB = b.includes(t), div = document.createElement('div');
+                div.className = isB ? "slot booked" : "slot";
+                // 新增：如果當前這格是選中的，加上 selected class
+                if(selectedTime === t) div.classList.add('selected');
+                
+                div.innerHTML = `<b>${t}</b><span>${isB?'額滿':'可預約'}</span>`;
+                if(!isB) div.onclick = () => { 
+                    selectedTime = t; 
+                    selectedGuestC = ""; 
+                    renderGuestGrid(); // 重新渲染來刷新顏色
+                    showGuestOptions(cs);
+                    // 優化：自動滾動到課程選擇區
+                    setTimeout(() => {
+                        document.getElementById('guestCourseSection').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 100);
+                };
+                gGrid.appendChild(div);
+            }
+        });
+    }
+
+    function showGuestOptions(cs) { document.getElementById('guestCourseSection').style.display = 'block'; document.getElementById('guestCourseList').innerHTML = cs.map(c => `<button class="tab-btn ${selectedGuestC===c?'active':''}" onclick="selectedGuestC='${c}'; showGuestOptions([${cs.map(x=>"'"+x+"'")}]);">${c}</button>`).join(''); }
+    
+    function submitBooking() {
+        const n=document.getElementById('gName').value, p=document.getElementById('gPhone').value, d=document.getElementById('gDate').value;
+        if(!n||!p||!selectedTime||!selectedGuestC) return alert("請填寫姓名、電話並選擇課程");
+        db.ref(`bookings/${selCoach}/${d}`).push({name:n, phone:p, time:selectedTime, course:selectedGuestC}).then(() => {
+            db.ref(`notifications/${selCoach}`).push({ type:'new', name:n, phone:p, date:d, time:selectedTime, course:selectedGuestC });
+            alert("預約成功！"); location.reload();
+        });
+    }
+
+    function renderListSection() { 
+        if(!curCoach) return; 
+        const m = document.getElementById('monthFilter').value, bks = (bookings[curCoach] || {}); 
+        const notifs = notifications[curCoach] || {}, notifKeys = Object.keys(notifs);
+        const notifySection = document.getElementById('notifySection');
+        if (notifKeys.length > 0) {
+            notifySection.style.display = 'block';
+            document.getElementById('notifyItems').innerHTML = notifKeys.map(k => {
+                const n = notifs[k];
+                return `<div class="notify-item-card"><b style="color:${n.type==='cancel'?'var(--danger-red)':'var(--success-green)'}">${n.type==='cancel'?'[❌ 學員取消]':'[✅ 新預約]'} ${n.date} ${n.time}</b><br><b>${n.name} - ${n.course}</b><span class="notify-phone">📞 聯繫電話：${n.phone || '無'}</span></div>`;
+            }).join('');
+        } else { notifySection.style.display = 'none'; }
+        let h = "";
+        const sortedDays = Object.keys(bks).filter(d => d.startsWith(m)).sort();
+        if(sortedDays.length === 0) { document.getElementById('singleMonthDisplay').innerHTML = "<p style='text-align:center; padding:20px; color:#999'>本月尚無紀錄</p>"; return; }
+        sortedDays.forEach(day => {
+            h += `<div class="date-header-new">${day}</div><div class="booking-item-new">`;
+            Object.keys(bks[day]).sort((a,b)=>bks[day][a].time.localeCompare(bks[day][b].time)).forEach(id => {
+                const b = bks[day][id];
+                h += `<div style="padding:10px 0; border-bottom:1px solid #f2f2f7"><div class="booking-info-line">${b.time} | ${b.name}</div><div class="booking-course-line">項目：${b.course}</div><div class="booking-phone-line">📞 ${b.phone || '無'}</div><button class="btn-cancel-new" onclick="cancelBooking('${curCoach}','${day}','${id}')">取消預約</button></div>`;
+            });
+            h += `</div>`;
+        });
+        document.getElementById('singleMonthDisplay').innerHTML = h;
+    }
+
+    function quickShift(type) {
+        const ad = document.getElementById('aDate').value, p = coachCourses[curCoach] || []; 
+        if(p.length===0) return alert("請先設置課程庫");
+        let s, e; 
+        if(type==='morning') { s=6; e=15; } 
+        else if(type==='middle') { s=10; e=19; } 
+        else { s=13; e=22; }
+        let upd = {}; 
+        times.forEach(t => {
+            const hhmm = t.replace(':', '');
+            const hour = parseInt(hhmm.substring(0,2));
+            if (hhmm.endsWith("00") && hour >= s && hour <= e) {
+                upd[hhmm] = { t: t, cs: [...p] };
+            }
+        });
+        db.ref(`schedule/${curCoach}/${ad}`).update(upd).then(() => alert("已套用整點排班(不含30分)"));
+    }
+
+    function toggleCoachDetail(c) { 
+        const ad = document.getElementById('aDate').value;
+        document.getElementById('detName').innerText = "教練：" + c; 
+        document.getElementById('detPw').innerText = coachData[c]; 
+        let bHtml = `<p style="margin:10px 0; font-weight:bold; border-top:1px solid #ccc; padding-top:10px">📅 ${ad} 預約名單：</p>`;
+        const todayB = (bookings[c] || {})[ad];
+        if(todayB) { 
+            Object.values(todayB).forEach(v => { 
+                bHtml += `<div style="background:#fff; margin-bottom:8px; padding:12px; border-radius:12px; box-shadow: 0 2px 5px rgba(0,0,0,0.05);"><b>${v.time}</b> ${v.name} (${v.course})<br><span style="color:var(--main-blue)">📞 ${v.phone}</span></div>`; 
+            }); 
+        } else { bHtml += "<p style='font-size:12px; color:#999'>今日無預約</p>"; }
+        document.getElementById('detBookings').innerHTML = bHtml;
+        document.getElementById('delCoachBtn').onclick = () => { if(confirm("確定刪除教練 " + c + "?")) { db.ref(`coaches/${c}`).remove(); db.ref(`schedule/${c}`).remove(); db.ref(`coachCourses/${c}`).remove(); renderAdminCoachList(); document.getElementById('coachDetailPanel').style.display='none'; } };
+        document.getElementById('coachDetailPanel').style.display='block'; 
+    }
+
+    function clearAllMyNotifs() { if(confirm("確定清除異動提示？")) db.ref(`notifications/${curCoach}`).remove(); }
+    function cancelBooking(cN, d, id) {
+        if(!confirm("確定取消？")) return;
+        const b = bookings[cN][d][id];
+        db.ref(`bookings/${cN}/${d}/${id}`).remove().then(() => {
+            db.ref(`notifications/${cN}`).push({ type:'cancel', name:b.name, phone:b.phone, date:d, time:b.time, course:b.course });
+            alert("已取消");
+        });
+    }
+
+    function queryMyBooking() {
+        const p = document.getElementById('qPhone').value; if(!p) return; 
+        let h = "";
+        Object.keys(bookings).forEach(cN => {
+            Object.keys(bookings[cN]).forEach(d => {
+                Object.keys(bookings[cN][d]).forEach(id => {
+                    const b = bookings[cN][d][id];
+                    if(b.phone === p) h += `<div style="padding:15px; border-bottom:1px solid #eee; display:flex; justify-content:space-between; align-items:center"><div><b>${d} ${b.time}</b><br>教練: ${cN} (${b.course})</div><button class="btn-cancel-new" onclick="cancelBooking('${cN}','${d}','${id}')" style="margin:0">取消</button></div>`;
+                });
+            });
+        });
+        document.getElementById('queryResult').innerHTML = h || "查無預約";
+    }
+
+    function verifyAdmin() { if(document.getElementById('adminKey').value === 'admin888') { document.getElementById('adminAuth').style.display='none'; document.getElementById('adminPanel').style.display='block'; renderAdminCoachList(); } }
+    function renderAdminCoachList() { document.getElementById('adminCoachList').innerHTML = Object.keys(coachData).map(c => `<button class="tab-btn" style="width:100%; margin-bottom:5px" onclick="toggleCoachDetail('${c}')">${c}</button>`).join(''); }
+    function addNewCoach() {
+        const n = document.getElementById('newCName').value, p = document.getElementById('newCPw').value;
+        if(!n || !p) return alert("請輸入姓名密碼");
+        db.ref(`coaches/${n}`).set(p).then(() => { alert("新增成功"); renderAdminCoachList(); });
+    }
+
+    function openDrawer(t, cs) { curT = t; document.getElementById('targetT').innerText = t + " 設定"; const p = coachCourses[curCoach] || []; document.getElementById('drawerOpts').innerHTML = p.map(c => `<div class="tab-btn ${cs.includes(c)?'active':''}" onclick="toggleCID('${c}')">${c}</div>`).join(''); document.getElementById('drawer').classList.add('active'); }
+    function closeDrawer() { document.getElementById('drawer').classList.remove('active'); renderAll(); }
+    function toggleCID(c) {
+        const ad = document.getElementById('aDate').value, k = curT.replace(':','');
+        let cur = (schedule[curCoach][ad] && schedule[curCoach][ad][k]) ? (schedule[curCoach][ad][k].cs || []) : [];
+        cur = cur.includes(c) ? cur.filter(x=>x!==c) : [...cur, c];
+        db.ref(`schedule/${curCoach}/${ad}/${k}`).set({t:curT, cs:cur}); openDrawer(curT, cur);
+    }
+    function toggleAllSlot() { const ad = document.getElementById('aDate').value, k = curT.replace(':',''), p = coachCourses[curCoach] || []; db.ref(`schedule/${curCoach}/${ad}/${k}`).set({t:curT, cs:[...p]}); openDrawer(curT, [...p]); }
+    function clearSlot() { db.ref(`schedule/${curCoach}/${document.getElementById('aDate').value}/${curT.replace(':','')}`).remove().then(()=>closeDrawer()); }
+    function clearFullDay() { if(confirm("確定清空？")) db.ref(`schedule/${curCoach}/${document.getElementById('aDate').value}`).remove(); }
+    
+    function switchTab(t) { document.querySelectorAll('.tab-btn, .card').forEach(e=>e.classList.remove('active')); document.getElementById(t+'-card').classList.add('active'); if(document.getElementById('tab-'+t)) document.getElementById('tab-'+t).classList.add('active'); }
+    function openLoginModal() { document.getElementById('loginCoachList').innerHTML = Object.keys(coachData).map(c => `<button class="tab-btn active" style="margin:5px" onclick="startPw('${c}')">${c}</button>`).join(''); document.getElementById('loginModal').classList.add('active'); }
+    function startPw(c) { loginTarget = c; document.getElementById('pwTargetName').innerText = c; document.getElementById('loginModal').classList.remove('active'); document.getElementById('pwModal').classList.add('active'); }
+    function verifyCoachPassword() { if(coachData[loginTarget] === document.getElementById('pwInput').value) { localStorage.setItem('coachID', loginTarget); location.reload(); } else alert("密碼錯誤"); }
+    function logout() { localStorage.removeItem('coachID'); location.reload(); }
+    function checkLoginStatus() { if(curCoach) { document.getElementById('nav-coach').style.display='block'; document.getElementById('nav-list').style.display='block'; document.getElementById('coachWelcome').innerText = "教練：" + curCoach; document.getElementById('loginBtnTxt').innerText="切換帳號"; document.getElementById('logoutBtn').style.display="block"; } }
+    function initMonthFilter() { const f = document.getElementById('monthFilter'); if(f.options.length > 0) return; const now = getTWDate(); for(let i=-1; i<=2; i++) { let d = new Date(now.getFullYear(), now.getMonth()+i, 1); let ym = d.getFullYear() + "-" + (d.getMonth()+1).toString().padStart(2,'0'); f.innerHTML += `<option value="${ym}" ${i===0?'selected':''}>${ym}</option>`; } }
+    function addCourseToPool() { const n = document.getElementById('newCourseInput').value; if(n) { let list = coachCourses[curCoach] || []; list.push(n); db.ref(`coachCourses/${curCoach}`).set(list); document.getElementById('newCourseInput').value = ""; } }
+    function deleteFromPool(c) { let list = (coachCourses[curCoach] || []).filter(x => x !== c); db.ref(`coachCourses/${curCoach}`).set(list); }
+    function openAdminTerminal() { document.getElementById('adminTerminal').classList.add('active'); }
+    function closeModal(id) { document.getElementById(id).classList.remove('active'); }
+</script>
+</body>
+</html>
